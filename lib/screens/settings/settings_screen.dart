@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:awesome_dialog/awesome_dialog.dart';
 import '../../services/settings_service.dart';
 import '../../providers/theme_provider.dart';
+import '../../providers/notification_provider.dart';
 import '../../utils/constants.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -78,8 +79,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             subtitle: 'Receive push notifications and alerts',
             value: _notifications,
             onChanged: (value) async {
-              setState(() => _notifications = value);
-              await _settingsService.setAllowNotifications(value);
+              if (value) {
+                // Request actual notification permissions
+                final notificationService = ref.read(
+                  notificationServiceProvider,
+                );
+                final granted = await notificationService.requestPermissions();
+
+                if (granted) {
+                  setState(() => _notifications = true);
+                  await _settingsService.setAllowNotifications(true);
+
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Notifications enabled'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  }
+                } else {
+                  // Permission denied
+                  setState(() => _notifications = false);
+                  await _settingsService.setAllowNotifications(false);
+
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Notification permission denied. Please enable in device settings.',
+                        ),
+                        backgroundColor: Colors.orange,
+                        duration: Duration(seconds: 4),
+                      ),
+                    );
+                  }
+                }
+              } else {
+                setState(() => _notifications = false);
+                await _settingsService.setAllowNotifications(false);
+              }
             },
           ),
 

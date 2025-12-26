@@ -68,6 +68,7 @@ dependencies:
   file_picker: ^6.1.1  # for picking files
   http: ^1.2.0  # for downloading files from URLs
   path_provider: ^2.1.1  # for temporary directory access
+  timezone: ^0.10.1  # for timezone-aware scheduling
 
 dev_dependencies:
   flutter_test:

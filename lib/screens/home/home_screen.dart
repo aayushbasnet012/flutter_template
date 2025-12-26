@@ -14,6 +14,12 @@ import '../../providers/google_ai_provider.dart'
 import '../../services/file_storage_service.dart';
 import '../help/help_support_screen.dart';
 import '../settings/settings_screen.dart';
+import '../notifications/notifications_screen.dart';
+import '../dashboard/dashboard_screen.dart';
+import '../analytics/analytics_screen.dart';
+import '../../providers/notification_provider.dart';
+import '../../providers/navigation_provider.dart';
+import '../../providers/chat_message_provider.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -26,11 +32,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _currentIndex = 0;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  final List<Widget> _pages = [
-    const DashboardPage(),
-    const TasksPage(),
+  /// Navigate to chat tab (index 2)
+  void navigateToChatTab() {
+    setState(() {
+      _currentIndex = 2;
+    });
+  }
+
+  late final List<Widget> _pages = [
+    const DashboardScreen(),
+    const NotificationsScreen(),
     const ChatPage(),
-    const AnalyticsPage(),
+    const AnalyticsScreen(),
     const ProfilePage(),
   ];
 
@@ -39,6 +52,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final authState = ref.watch(authStateProvider);
     final user = authState.value;
     final conversationTitle = ref.watch(conversationTitleProvider);
+
+    // Watch navigation provider to handle tab changes from other screens
+    final navigationIndex = ref.watch(navigationIndexProvider);
+    if (navigationIndex != _currentIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _currentIndex = navigationIndex;
+          });
+        }
+      });
+    }
 
     return Scaffold(
       key: _scaffoldKey,
@@ -76,6 +101,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         actions: _currentIndex == 2
             ? [
                 IconButton(
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _createNewChat(context),
+                  tooltip: 'New Chat',
+                ),
+                IconButton(
                   icon: const Icon(Icons.history),
                   onPressed: () => _showConversationHistory(context),
                   tooltip: 'View chat history',
@@ -91,6 +121,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           setState(() {
             _currentIndex = index;
           });
+          // Update navigation provider to keep it in sync
+          ref.read(navigationIndexProvider.notifier).setIndex(index);
         },
         type: BottomNavigationBarType.fixed,
         items: const [
@@ -98,7 +130,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             icon: Icon(Icons.dashboard),
             label: 'Dashboard',
           ),
-          BottomNavigationBarItem(icon: Icon(Icons.task), label: 'Tasks'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.notifications),
+            label: 'Notifications',
+          ),
           BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'Chat'),
           BottomNavigationBarItem(
             icon: Icon(Icons.analytics),
@@ -108,6 +143,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ],
       ),
     );
+  }
+
+  void _createNewChat(BuildContext context) async {
+    try {
+      // Clear current conversation state - don't create a conversation yet
+      ref.read(conversationIdProvider.notifier).setConversationId(null);
+      ref.read(conversationTitleProvider.notifier).setTitle('New Chat');
+      ref.read(chatMessagesProvider.notifier).clearMessages();
+
+      // Clear message controller if we have access to it
+      // The chat page will handle clearing its own controller
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('New chat started'),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error starting new chat: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
   }
 
   void _showConversationHistory(BuildContext context) {
@@ -246,6 +313,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               );
             },
           ),
+          ListTile(
+            leading: const Icon(Icons.notifications),
+            title: const Text('Notifications'),
+            trailing: Consumer(
+              builder: (context, ref, child) {
+                final countAsync = ref.watch(notificationCountProvider);
+                return countAsync.when(
+                  data: (count) {
+                    if (count > 0) {
+                      return Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: const BoxDecoration(
+                          color: Colors.red,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          count > 99 ? '99+' : count.toString(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, __) => const SizedBox.shrink(),
+                );
+              },
+            ),
+            onTap: () {
+              Navigator.pop(context);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const NotificationsScreen(),
+                ),
+              );
+            },
+          ),
           const Divider(),
           ListTile(
             leading: const Icon(Icons.logout, color: Colors.red),
@@ -305,42 +414,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-// Placeholder pages for bottom navigation
-class DashboardPage extends StatelessWidget {
-  const DashboardPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.dashboard,
-              size: 80,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Dashboard',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Your dashboard content will appear here',
-              style: TextStyle(fontSize: 16, color: Colors.grey),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+// Dashboard page is now in lib/screens/dashboard/dashboard_screen.dart
 
 class TasksPage extends StatelessWidget {
   const TasksPage({super.key});
@@ -378,41 +452,7 @@ class TasksPage extends StatelessWidget {
   }
 }
 
-class AnalyticsPage extends StatelessWidget {
-  const AnalyticsPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.analytics,
-              size: 80,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Analytics',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Your analytics will appear here',
-              style: TextStyle(fontSize: 16, color: Colors.grey),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+// AnalyticsPage is now in lib/screens/analytics/analytics_screen.dart
 
 class ChatPage extends ConsumerStatefulWidget {
   const ChatPage({super.key});
@@ -431,6 +471,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _isLoadingHistory = false;
   String? _currentConversationId;
   List<String> _attachedFiles = []; // URLs of attached files
+  SendMessageParams? _lastFailedMessage; // Last failed message for retry
 
   @override
   void initState() {
@@ -438,6 +479,29 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // Initialize the model and load history when the page loads
     _initializeTool();
     _loadChatHistory();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Check if there's a pre-populated message from quick actions
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final preMessage = ref.read(chatMessageProvider);
+      if (preMessage != null && preMessage.isNotEmpty && mounted) {
+        _messageController.text = preMessage;
+        // Clear the provider so it doesn't populate again
+        ref.read(chatMessageProvider.notifier).setMessage(null);
+      }
+
+      // If no conversation ID is set, ensure we start fresh
+      final convId = ref.read(conversationIdProvider);
+      if (convId == null && _currentConversationId == null) {
+        // Clear any existing messages and start fresh
+        ref.read(chatMessagesProvider.notifier).clearMessages();
+        ref.read(conversationTitleProvider.notifier).setTitle('New Chat');
+        _messageController.clear();
+      }
+    });
   }
 
   @override
@@ -495,49 +559,56 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     });
 
     try {
-      final chatService = ref.read(chatServiceProvider);
+      // Check if there's an explicit conversation ID to load
+      final existingConvId = ref.read(conversationIdProvider);
 
-      // Get the latest conversation
-      final conversation = await chatService.getLatestConversation();
+      if (existingConvId != null) {
+        // Load the specific conversation
+        print('[ChatPage] Loading conversation: $existingConvId');
+        final chatService = ref.read(chatServiceProvider);
+        final conversation = await chatService.loadConversation(existingConvId);
 
-      if (conversation != null) {
-        final conversationId = conversation['id'] as String;
-        print('[ChatPage] Found conversation ID: $conversationId');
-        _currentConversationId = conversationId;
-        final title = conversation['title'] as String? ?? 'New Chat';
-        ref.read(conversationTitleProvider.notifier).setTitle(title);
-        ref
-            .read(conversationIdProvider.notifier)
-            .setConversationId(conversationId);
+        if (conversation != null) {
+          _currentConversationId = existingConvId;
+          final title = conversation['title'] as String? ?? 'New Chat';
+          ref.read(conversationTitleProvider.notifier).setTitle(title);
 
-        // Load messages from conversation
-        final messages = conversation['messages'] as List<dynamic>? ?? [];
-        print('[ChatPage] Loaded ${messages.length} messages from history');
+          // Load messages from conversation
+          final messages = conversation['messages'] as List<dynamic>? ?? [];
+          print('[ChatPage] Loaded ${messages.length} messages from history');
 
-        // Convert to ChatMessage and add to provider
-        if (messages.isNotEmpty && mounted) {
-          // Clear existing messages and add history
-          ref.read(chatMessagesProvider.notifier).clearMessages();
+          // Convert to ChatMessage and add to provider
+          if (messages.isNotEmpty && mounted) {
+            // Clear existing messages and add history
+            ref.read(chatMessagesProvider.notifier).clearMessages();
 
-          for (final msg in messages) {
-            final msgMap = msg as Map<String, dynamic>;
-            final messageText = msgMap['message'] as String? ?? '';
-            final userId = msgMap['user'] as String?;
-            final currentUserId = _auth.currentUser?.uid;
-            final isUser = userId == currentUserId;
+            for (final msg in messages) {
+              final msgMap = msg as Map<String, dynamic>;
+              final messageText = msgMap['message'] as String? ?? '';
+              final userId = msgMap['user'] as String?;
+              final currentUserId = _auth.currentUser?.uid;
+              final isUser = userId == currentUserId;
+              final fileUrls = (msgMap['fileUrls'] as List<dynamic>?)
+                  ?.map((e) => e as String)
+                  .toList();
 
-            ref
-                .read(chatMessagesProvider.notifier)
-                .addMessage(messageText, isUser);
+              ref
+                  .read(chatMessagesProvider.notifier)
+                  .addMessage(messageText, isUser, fileUrls: fileUrls);
+            }
+
+            // Scroll to bottom after loading
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _scrollToBottom();
+            });
           }
-
-          // Scroll to bottom after loading
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _scrollToBottom();
-          });
         }
       } else {
-        print('[ChatPage] No previous conversation found');
+        // No conversation ID - start fresh
+        print('[ChatPage] No conversation ID - starting fresh chat');
+        ref.read(conversationTitleProvider.notifier).setTitle('New Chat');
+        ref.read(chatMessagesProvider.notifier).clearMessages();
+        _currentConversationId = null;
       }
     } catch (e, stackTrace) {
       print('[ChatPage] ERROR loading chat history: $e');
@@ -607,6 +678,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       print('[ChatPage] User message saved to Firestore');
     } catch (e) {
       print('[ChatPage] ERROR saving user message: $e');
+      // Show warning but don't block - message is already in UI
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Message sent, but failed to save to history'),
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
     }
 
     final filesToSend = List<String>.from(_attachedFiles);
@@ -623,19 +704,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     });
     print('[ChatPage] Loading state set to true');
 
+    // Store message params for potential retry
+    final messageParams = SendMessageParams(
+      message: message.isEmpty ? 'Please analyze the attached files.' : message,
+      fileUrls: filesToSend.isNotEmpty ? filesToSend : null,
+    );
+    _lastFailedMessage = messageParams;
+
     try {
       print('[ChatPage] Calling sendMessageProvider...');
       final response = await ref.read(
-        sendMessageProvider(
-          SendMessageParams(
-            message: message.isEmpty
-                ? 'Please analyze the attached files.'
-                : message,
-            fileUrls: filesToSend.isNotEmpty ? filesToSend : null,
-          ),
-        ).future,
+        sendMessageProvider(messageParams).future,
       );
       print('[ChatPage] Received response: "$response"');
+
+      // Clear error state on success
+      _lastFailedMessage = null;
 
       // Add AI response to chat
       print('[ChatPage] Adding AI response to chat');
@@ -651,6 +735,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         print('[ChatPage] AI response saved to Firestore');
       } catch (e) {
         print('[ChatPage] ERROR saving AI response: $e');
+        // Non-critical error - response is already shown
       }
 
       if (mounted) {
@@ -659,7 +744,39 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } catch (e, stackTrace) {
       print('[ChatPage] ERROR in _sendMessage: $e');
       print('[ChatPage] Stack trace: $stackTrace');
-      ref.read(chatMessagesProvider.notifier).addMessage('Error: $e', false);
+
+      // Parse error and show user-friendly message
+      final errorMessage = _parseErrorMessage(e);
+
+      // Add error message to chat
+      ref
+          .read(chatMessagesProvider.notifier)
+          .addMessage(
+            errorMessage,
+            false,
+            isError: true,
+            errorType: _getErrorType(e),
+          );
+
+      // Show error snackbar with retry option
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () {
+                if (_lastFailedMessage != null) {
+                  _retryLastMessage();
+                }
+              },
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -1083,6 +1200,118 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  /// Parse error message to user-friendly format
+  String _parseErrorMessage(dynamic error) {
+    final errorString = error.toString().toLowerCase();
+
+    if (errorString.contains('network') || errorString.contains('connection')) {
+      return 'Network error: Please check your internet connection and try again.';
+    } else if (errorString.contains('timeout')) {
+      return 'Request timed out. Please try again.';
+    } else if (errorString.contains('permission') ||
+        errorString.contains('unauthorized')) {
+      return 'Permission denied. Please check your authentication.';
+    } else if (errorString.contains('quota') || errorString.contains('limit')) {
+      return 'API quota exceeded. Please try again later.';
+    } else if (errorString.contains('model not initialized')) {
+      return 'AI model not ready. Please wait a moment and try again.';
+    } else if (errorString.contains('invalid') ||
+        errorString.contains('malformed')) {
+      return 'Invalid request. Please check your message and try again.';
+    } else {
+      return 'An error occurred: ${error.toString().split(':').last.trim()}';
+    }
+  }
+
+  /// Get error type from exception
+  String? _getErrorType(dynamic error) {
+    final errorString = error.toString().toLowerCase();
+    if (errorString.contains('network') || errorString.contains('connection')) {
+      return 'network';
+    } else if (errorString.contains('timeout')) {
+      return 'timeout';
+    } else if (errorString.contains('permission') ||
+        errorString.contains('unauthorized')) {
+      return 'auth';
+    } else if (errorString.contains('quota') || errorString.contains('limit')) {
+      return 'quota';
+    } else if (errorString.contains('model not initialized')) {
+      return 'initialization';
+    } else {
+      return 'unknown';
+    }
+  }
+
+  /// Retry last failed message
+  Future<void> _retryLastMessage() async {
+    if (_lastFailedMessage == null) return;
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final response = await ref.read(
+        sendMessageProvider(_lastFailedMessage!).future,
+      );
+
+      // Remove error message and add successful response
+      final messages = ref.read(chatMessagesProvider);
+      if (messages.isNotEmpty && messages.last.isError) {
+        ref.read(chatMessagesProvider.notifier).clearMessages();
+        for (var i = 0; i < messages.length - 1; i++) {
+          ref
+              .read(chatMessagesProvider.notifier)
+              .addMessage(
+                messages[i].text,
+                messages[i].isUser,
+                fileUrls: messages[i].fileUrls,
+              );
+        }
+      }
+
+      ref.read(chatMessagesProvider.notifier).addMessage(response, false);
+      _lastFailedMessage = null;
+
+      if (mounted) {
+        _scrollToBottom();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Message sent successfully'),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      final errorMessage = _parseErrorMessage(e);
+      ref
+          .read(chatMessagesProvider.notifier)
+          .addMessage(
+            errorMessage,
+            false,
+            isError: true,
+            errorType: _getErrorType(e),
+          );
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Retry failed: $errorMessage'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
   Widget _buildMessageBubble(ChatMessage message, BuildContext context) {
     return Align(
       alignment: message.isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -1093,10 +1322,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           maxWidth: MediaQuery.of(context).size.width * 0.75,
         ),
         decoration: BoxDecoration(
-          color: message.isUser
+          color: message.isError
+              ? Colors.red.shade100
+              : message.isUser
               ? Theme.of(context).colorScheme.primary
               : Theme.of(context).colorScheme.surfaceVariant,
           borderRadius: BorderRadius.circular(16),
+          border: message.isError
+              ? Border.all(color: Colors.red, width: 1)
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1162,14 +1396,33 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               }).toList(),
             // Display message text
             if (message.text.isNotEmpty && message.text != '[Files attached]')
-              Text(
-                message.text,
-                style: TextStyle(
-                  color: message.isUser
-                      ? Colors.white
-                      : Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 16,
-                ),
+              Row(
+                children: [
+                  if (message.isError) ...[
+                    const Icon(
+                      Icons.error_outline,
+                      color: Colors.red,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      message.text,
+                      style: TextStyle(
+                        color: message.isError
+                            ? Colors.red.shade900
+                            : message.isUser
+                            ? Colors.white
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 16,
+                        fontStyle: message.isError
+                            ? FontStyle.italic
+                            : FontStyle.normal,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             if (message.text.isNotEmpty && message.text != '[Files attached]')
               const SizedBox(height: 4),
@@ -1323,8 +1576,13 @@ class _ConversationHistorySheetState
         final messageText = msgMap['message'] as String? ?? '';
         final userId = msgMap['user'] as String?;
         final isUser = userId == currentUserId;
+        final fileUrls = (msgMap['fileUrls'] as List<dynamic>?)
+            ?.map((e) => e as String)
+            .toList();
 
-        ref.read(chatMessagesProvider.notifier).addMessage(messageText, isUser);
+        ref
+            .read(chatMessagesProvider.notifier)
+            .addMessage(messageText, isUser, fileUrls: fileUrls);
       }
 
       // Update conversation ID
@@ -1352,9 +1610,10 @@ class _ConversationHistorySheetState
   Future<void> _startNewConversation() async {
     print('[ConversationHistory] Starting new conversation');
 
-    // Clear current conversation
+    // Clear current conversation - don't create one yet
     ref.read(chatMessagesProvider.notifier).clearMessages();
     ref.read(conversationIdProvider.notifier).setConversationId(null);
+    ref.read(conversationTitleProvider.notifier).setTitle('New Chat');
 
     // Close the sheet
     if (mounted) {

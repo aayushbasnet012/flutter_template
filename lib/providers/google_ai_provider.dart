@@ -20,12 +20,16 @@ class ChatMessage {
   final bool isUser;
   final DateTime timestamp;
   final List<String>? fileUrls; // URLs of attached files
+  final bool isError; // Whether this is an error message
+  final String? errorType; // Type of error (network, api, etc.)
 
   ChatMessage({
     required this.text,
     required this.isUser,
     required this.timestamp,
     this.fileUrls,
+    this.isError = false,
+    this.errorType,
   });
 }
 
@@ -36,7 +40,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     return [];
   }
 
-  void addMessage(String text, bool isUser, {List<String>? fileUrls}) {
+  void addMessage(
+    String text,
+    bool isUser, {
+    List<String>? fileUrls,
+    bool isError = false,
+    String? errorType,
+  }) {
     state = [
       ...state,
       ChatMessage(
@@ -44,6 +54,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         isUser: isUser,
         timestamp: DateTime.now(),
         fileUrls: fileUrls,
+        isError: isError,
+        errorType: errorType,
       ),
     ];
   }

@@ -199,6 +199,37 @@ flutter build web
 2. Create provider in `lib/providers/`
 3. Use in screens via Riverpod
 
+## Firebase Storage CORS Configuration
+
+If you're getting CORS errors when uploading files on web, you need to configure CORS in Firebase Storage:
+
+1. Install Google Cloud SDK (if not already installed)
+2. Run the following command to set CORS configuration:
+
+```bash
+gsutil cors set cors.json gs://YOUR_STORAGE_BUCKET
+```
+
+Create a `cors.json` file with the following content:
+
+```json
+[
+  {
+    "origin": ["*"],
+    "method": ["GET", "POST", "PUT", "DELETE", "HEAD"],
+    "maxAgeSeconds": 3600,
+    "responseHeader": ["Content-Type", "Authorization"]
+  }
+]
+```
+
+Replace `YOUR_STORAGE_BUCKET` with your Firebase Storage bucket name (found in Firebase Console > Storage).
+
+Alternatively, you can configure CORS via Firebase Console:
+1. Go to Firebase Console > Storage
+2. Click on the Settings/Configuration tab
+3. Add CORS configuration in the settings
+
 ## Support
 
 For issues and questions:

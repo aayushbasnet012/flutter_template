@@ -6,12 +6,17 @@ import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:http/http.dart' as http;
 import 'package:personal_ai_tracker/utils/constants.dart';
 import 'storage_service.dart';
+import 'notification_service.dart';
+import 'notification_storage_service.dart';
 
 class GoogleAiService {
   GenerativeModel? _model;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final StorageService _storageService = StorageService();
+  final NotificationService _notificationService = NotificationService();
+  final NotificationStorageService _notificationStorageService =
+      NotificationStorageService();
 
   /// Initialize the Google AI model with the Firestore tool
   Future<void> initializeModel() async {
@@ -79,6 +84,49 @@ class GoogleAiService {
       ),
     );
 
+    // Tool 3: Schedule notification/reminder
+    final notificationTool = FunctionDeclaration(
+      'schedule_notification',
+      'Schedules a reminder notification for the user. Use this when the user asks to be reminded of something, '
+          'or when you determine that something requires a reminder. Examples: "remind me to drink water in 2 hours", '
+          '"set a reminder for my meeting tomorrow at 3pm", "I need to take medicine at 8am tomorrow". '
+          'CRITICAL: You MUST call this function with a JSON object containing ONLY string values. '
+          'DO NOT generate any code, Python, JavaScript, imports, functions, print statements, or calculations. '
+          'DO NOT use datetime, timedelta, or any programming libraries. '
+          'Calculate the time in your internal reasoning, but provide ONLY the final ISO 8601 string as a plain string value. '
+          'Example: If user says "remind me in 2 hours", calculate 2 hours from now, then provide scheduledDateTime as "2024-12-20T16:30:00Z" (just the string, no code).',
+      Schema(
+        SchemaType.object,
+        properties: {
+          'title': Schema(
+            SchemaType.string,
+            description:
+                'Short title for the reminder (e.g., "Drink Water", "Take Medicine")',
+          ),
+          'body': Schema(
+            SchemaType.string,
+            description: 'Detailed message for the reminder',
+          ),
+          'scheduledDateTime': Schema(
+            SchemaType.string,
+            description:
+                'ISO 8601 formatted date and time string in UTC. Format: "YYYY-MM-DDTHH:mm:ssZ" (e.g., "2024-12-20T14:30:00Z"). '
+                'MUST be a plain string value only - NO code, NO calculations, NO imports, NO functions, NO Python, NO JavaScript. '
+                'Calculate relative times (e.g., "in 2 hours", "tomorrow at 6am") in your reasoning, then provide ONLY the final ISO 8601 string. '
+                'Example: For "tomorrow at 6am", provide "2024-12-21T06:00:00Z" (just the string, nothing else).',
+            nullable: false,
+          ),
+          'relatedData': Schema(
+            SchemaType.object,
+            description:
+                'Optional context data related to the reminder (e.g., activity type, conversation context)',
+            nullable: true,
+            properties: {},
+          ),
+        },
+      ),
+    );
+
     print('[GoogleAI] Function declarations created');
 
     // Initialize the model with tools
@@ -88,10 +136,10 @@ class GoogleAiService {
       model: AppConstants.googleAiModel,
       apiKey: apiKey,
       tools: [
-        Tool(functionDeclarations: [testTool, storageTool]),
+        Tool(functionDeclarations: [testTool, storageTool, notificationTool]),
       ],
     );
-    print('[GoogleAI] Model initialized successfully with 2 tools!');
+    print('[GoogleAI] Model initialized successfully with 3 tools!');
   }
 
   /// Check if model is initialized
@@ -234,6 +282,20 @@ class GoogleAiService {
               }),
             );
             print('[GoogleAI] Function response created');
+          } else if (functionCall.name == 'schedule_notification') {
+            print('[GoogleAI] Executing schedule_notification function...');
+            // Execute the function
+            final result = await _handleScheduleNotification(functionCall.args);
+            print('[GoogleAI] Function executed successfully: $result');
+
+            // Create function response
+            functionResponses.add(
+              FunctionResponse('schedule_notification', {
+                'success': true,
+                'result': result,
+              }),
+            );
+            print('[GoogleAI] Function response created');
           }
         }
 
@@ -351,6 +413,121 @@ class GoogleAiService {
       print('[GoogleAI] ERROR in _handleTrackActivity: $e');
       print('[GoogleAI] Stack trace: $stackTrace');
       throw Exception('Error tracking activity: $e');
+    }
+  }
+
+  /// Handle the schedule_notification function call
+  Future<String> _handleScheduleNotification(Map<String, dynamic> args) async {
+    print('[GoogleAI] _handleScheduleNotification called with args: $args');
+    try {
+      final user = _auth.currentUser;
+      if (user == null) {
+        print('[GoogleAI] ERROR: User not authenticated');
+        throw Exception('User not authenticated');
+      }
+
+      print('[GoogleAI] User authenticated: ${user.email}');
+
+      final title = args['title'] as String? ?? '';
+      final body = args['body'] as String? ?? '';
+      final scheduledDateTimeStr = args['scheduledDateTime'] as String?;
+      final relatedData = args['relatedData'] as Map<String, dynamic>?;
+
+      if (title.isEmpty) {
+        throw Exception('Title is required');
+      }
+
+      if (body.isEmpty) {
+        throw Exception('Body is required');
+      }
+
+      if (scheduledDateTimeStr == null || scheduledDateTimeStr.isEmpty) {
+        throw Exception('Scheduled date and time is required');
+      }
+
+      // Validate that scheduledDateTimeStr is NOT code - it should be a plain ISO 8601 string
+      if (scheduledDateTimeStr.contains('import ') ||
+          scheduledDateTimeStr.contains('from ') ||
+          scheduledDateTimeStr.contains('datetime.') ||
+          scheduledDateTimeStr.contains('timedelta') ||
+          scheduledDateTimeStr.contains('print(') ||
+          scheduledDateTimeStr.contains('def ') ||
+          scheduledDateTimeStr.contains('function ') ||
+          (scheduledDateTimeStr.contains('=') &&
+              scheduledDateTimeStr.contains('\n'))) {
+        print(
+          '[GoogleAI] ERROR: Received code instead of ISO 8601 string: $scheduledDateTimeStr',
+        );
+        throw Exception(
+          'Invalid scheduledDateTime format. Expected ISO 8601 string (e.g., "2024-12-20T14:30:00Z"), '
+          'but received code. The AI should provide only the final ISO 8601 formatted string, not code or calculations.',
+        );
+      }
+
+      print('[GoogleAI] Title: $title');
+      print('[GoogleAI] Body: $body');
+      print('[GoogleAI] Scheduled DateTime: $scheduledDateTimeStr');
+
+      // Parse ISO 8601 date string
+      DateTime scheduledDateTime;
+      try {
+        scheduledDateTime = DateTime.parse(scheduledDateTimeStr);
+        // Handle timezone - if no timezone specified, assume local
+        if (!scheduledDateTimeStr.endsWith('Z') &&
+            !scheduledDateTimeStr.contains('+') &&
+            !scheduledDateTimeStr.contains('-', 10)) {
+          // No timezone specified, treat as local time
+          scheduledDateTime = scheduledDateTime.toLocal();
+        } else if (scheduledDateTimeStr.endsWith('Z')) {
+          // UTC time, convert to local
+          scheduledDateTime = scheduledDateTime.toLocal();
+        }
+      } catch (e) {
+        print('[GoogleAI] ERROR parsing date: $e');
+        throw Exception(
+          'Invalid date format. Please use ISO 8601 format (e.g., "2024-01-15T14:30:00Z")',
+        );
+      }
+
+      // Validate date is in the future
+      if (scheduledDateTime.isBefore(DateTime.now())) {
+        throw Exception('Cannot schedule notification in the past');
+      }
+
+      print('[GoogleAI] Parsed scheduled date: $scheduledDateTime');
+
+      // Generate notification ID
+      final notificationId = _notificationService.generateNotificationId();
+
+      // Schedule local notification
+      await _notificationService.scheduleNotification(
+        id: notificationId,
+        title: title,
+        body: body,
+        scheduledDateTime: scheduledDateTime,
+        payload: relatedData,
+      );
+
+      print('[GoogleAI] Local notification scheduled');
+
+      // Save to Firestore
+      await _notificationStorageService.saveNotification(
+        title: title,
+        body: body,
+        scheduledDateTime: scheduledDateTime,
+        notificationId: notificationId,
+        relatedData: relatedData,
+      );
+
+      print('[GoogleAI] Notification saved to Firestore');
+
+      // Format success message
+      final formattedDate = scheduledDateTime.toString().split('.')[0];
+      return 'Reminder scheduled for $formattedDate: "$title"';
+    } catch (e, stackTrace) {
+      print('[GoogleAI] ERROR in _handleScheduleNotification: $e');
+      print('[GoogleAI] Stack trace: $stackTrace');
+      throw Exception('Error scheduling notification: $e');
     }
   }
 

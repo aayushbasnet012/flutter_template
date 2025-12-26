@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Service for handling file uploads to Firebase Storage
 class FileStorageService {
@@ -65,11 +66,36 @@ class FileStorageService {
           ? 'users/${user.uid}/$folder/$fileName'
           : 'users/${user.uid}/images/$fileName';
 
-      // Upload file
+      // Determine content type based on file extension
+      String contentType = 'image/jpeg';
+      final extension = fileName.toLowerCase().split('.').last;
+      switch (extension) {
+        case 'png':
+          contentType = 'image/png';
+          break;
+        case 'gif':
+          contentType = 'image/gif';
+          break;
+        case 'webp':
+          contentType = 'image/webp';
+          break;
+        case 'bmp':
+          contentType = 'image/bmp';
+          break;
+        case 'jpg':
+        case 'jpeg':
+        default:
+          contentType = 'image/jpeg';
+      }
+
+      // Upload file with proper metadata
       final ref = _storage.ref().child(path);
       final uploadTask = ref.putData(
         Uint8List.fromList(bytes),
-        SettableMetadata(contentType: 'image/jpeg'),
+        SettableMetadata(
+          contentType: contentType,
+          cacheControl: 'public, max-age=31536000',
+        ),
       );
 
       // Wait for upload to complete
@@ -80,6 +106,15 @@ class FileStorageService {
       return downloadUrl;
     } catch (e) {
       print('[FileStorage] ERROR uploading image: $e');
+
+      // Provide more helpful error message for CORS issues
+      if (kIsWeb && e.toString().toLowerCase().contains('cors')) {
+        throw Exception(
+          'CORS error: Please configure CORS in Firebase Storage. '
+          'Go to Firebase Console > Storage > Rules and add CORS configuration.',
+        );
+      }
+
       throw Exception('Error uploading image: $e');
     }
   }
