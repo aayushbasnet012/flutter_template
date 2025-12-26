@@ -63,9 +63,9 @@ dependencies:
   url_launcher: ^6.3.2  # for launching URLs and email
   shared_preferences: ^2.2.0  # for local storage
   awesome_dialog: ^3.3.0  # for beautiful dialogs
-  flutter_dotenv: ^5.1.0  # for environment variables
+  flutter_dotenv: ^6.0.0  # for environment variables
   image_picker: ^1.0.7  # for picking images
-  file_picker: ^6.1.1  # for picking files
+  file_picker: ^10.3.8  # for picking files
   http: ^1.2.0  # for downloading files from URLs
   path_provider: ^2.1.1  # for temporary directory access
   timezone: ^0.10.1  # for timezone-aware scheduling
@@ -98,6 +98,7 @@ flutter:
   # Assets
   assets:
     - .env
+    - assets/images/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
