@@ -64,6 +64,10 @@ dependencies:
   shared_preferences: ^2.2.0  # for local storage
   awesome_dialog: ^3.3.0  # for beautiful dialogs
   flutter_dotenv: ^5.1.0  # for environment variables
+  image_picker: ^1.0.7  # for picking images
+  file_picker: ^6.1.1  # for picking files
+  http: ^1.2.0  # for downloading files from URLs
+  path_provider: ^2.1.1  # for temporary directory access
 
 dev_dependencies:
   flutter_test:

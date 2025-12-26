@@ -80,6 +80,18 @@ lib/
 
 ## Configuration
 
+### Firestore Security Rules
+
+**Important**: You need to set up Firestore Security Rules to allow writes to the "test" collection.
+
+1. Go to [Firebase Console](https://console.firebase.google.com/)
+2. Select your project
+3. Go to **Firestore Database** → **Rules**
+4. Copy the rules from `firestore.rules` file in this project
+5. Publish the rules
+
+The default rules allow authenticated users to write to the "test" collection. Adjust as needed for your use case.
+
 ### Firebase Configuration
 
 The app uses environment variables for Firebase configuration:

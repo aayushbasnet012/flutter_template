@@ -32,6 +32,10 @@ class AppConstants {
   static const double defaultPadding = 16.0;
   static const double defaultBorderRadius = 12.0;
   static const double cardElevation = 2.0;
+
+  // Google AI
+  static const String googleAiModel = 'gemini-2.5-flash';
+  static const String firestoreTestCollection = 'test';
 }
 
 /// Route names for navigation
